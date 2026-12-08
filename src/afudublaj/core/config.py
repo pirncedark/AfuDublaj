@@ -57,6 +57,22 @@ class TTSConfig:
     natural_voice: bool = True  # online natural voices (edge-tts) first, Piper as the offline fallback
 
 
+@dataclass
+class GTA6Config:
+    enabled: bool = False
+    volume: int = 100
+    udp_host: str = '127.0.0.1'
+    udp_port: int = 47710
+    cache_dir: str = ''
+    sinif_db_path: str = ''
+    http_base_url: str = ''
+    ssh_host: str = 'sunucu@100.65.108.37'
+    remote_ses_dir: str = '~/gta6-turkce-ses/ses'
+    remote_fetch: bool = True
+    duck_enabled: bool = True
+    duck_level: int = 25
+
+
 def _default_hotkeys():
     from afudublaj.core.hotkeys import DEFAULT_HOTKEYS
     return dict(DEFAULT_HOTKEYS)
@@ -89,6 +105,7 @@ class Settings:
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)
     overlay: OverlayConfig = field(default_factory=OverlayConfig)
     tts: TTSConfig = field(default_factory=TTSConfig)
+    gta6: GTA6Config = field(default_factory=GTA6Config)
 
     def get_nllb_model_path(self):
         """
@@ -134,6 +151,8 @@ def _load_settings():
             data['overlay'] = OverlayConfig(**{k: v for k, v in data['overlay'].items() if k in OverlayConfig.__dataclass_fields__})
         if isinstance(data.get('tts'), dict):
             data['tts'] = TTSConfig(**{k: v for k, v in data['tts'].items() if k in TTSConfig.__dataclass_fields__})
+        if isinstance(data.get('gta6'), dict):
+            data['gta6'] = GTA6Config(**{k: v for k, v in data['gta6'].items() if k in GTA6Config.__dataclass_fields__})
         known = Settings.__dataclass_fields__.keys()
         s = Settings(**{k: v for k, v in data.items() if k in known})
         # Legacy configs: nllb_model_size → translation_engine

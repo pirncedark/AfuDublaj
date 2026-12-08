@@ -396,6 +396,10 @@ class MainWindow(QMainWindow):
         self._tts_timer = QTimer(self)
         self._tts_timer.setInterval(25)
         self._tts_timer.timeout.connect(self._poll_tts_playback)
+        self._gta6_service = None
+        self._gta6_status_timer = QTimer(self)
+        self._gta6_status_timer.setInterval(150)
+        self._gta6_status_timer.timeout.connect(self._refresh_gta6_status)
         self._pending_update = None
         self._update_worker = None
         self._bg_checker = None
@@ -734,6 +738,16 @@ class MainWindow(QMainWindow):
         self._speaker_status_timer.setInterval(400)
         self._speaker_status_timer.timeout.connect(self._refresh_speaker_status)
         self._speaker_status_timer.start()
+
+        from afudublaj.ui.feature_tile import Gta6VoiceTile
+        gta6 = get_settings().gta6
+        self._gta6_tile = Gta6VoiceTile()
+        self._gta6_tile.set_volume(gta6.volume)
+        self._gta6_tile.set_checked(False)
+        self._gta6_tile.toggled.connect(self._on_gta6_toggled)
+        self._gta6_tile.volume_changed.connect(self._on_gta6_volume_changed)
+        card.add_spacing(2)
+        card.add_widget(self._gta6_tile)
         return card
 
     def _on_speaker_tile_toggled(self, checked):
@@ -756,6 +770,69 @@ class MainWindow(QMainWindow):
     def _refresh_speaker_status(self):
         active = self._speaker_matcher is not None and self._tts_engine is not None and self._tts_engine.is_enabled
         self._speaker_tile.set_status(self._speaker_matcher.ui_state() if active else None)
+
+    def _on_gta6_toggled(self, checked):
+        """Standalone on/off switch for GTA6 Turkish dialogue voice (separate from F6)."""
+        s = get_settings()
+        s.gta6.enabled = bool(checked)
+        save_settings()
+        if not checked:
+            self._gta6_status_timer.stop()
+            if self._gta6_service is not None:
+                self._gta6_service.stop()
+            self._gta6_tile.set_status('off')
+            self._sb.showMessage(t('GTA6 Turkish Voice off.'), 3000)
+            return
+
+        from afudublaj.game.gta6_udp import (
+            AudioClipCache,
+            Gta6VoiceService,
+            SpeechClassFilter,
+            resolve_default_sinif_db,
+        )
+        cfg = s.gta6
+        sinif_path = cfg.sinif_db_path or resolve_default_sinif_db()
+        cache = AudioClipCache(
+            cache_dir=cfg.cache_dir or None,
+            http_base_url=cfg.http_base_url,
+            ssh_host=cfg.ssh_host,
+            remote_ses_dir=cfg.remote_ses_dir,
+            remote_enabled=cfg.remote_fetch,
+        )
+        self._gta6_service = Gta6VoiceService(
+            udp_host=cfg.udp_host,
+            udp_port=cfg.udp_port,
+            cache=cache,
+            class_filter=SpeechClassFilter(sinif_path),
+            volume=cfg.volume / 100.0,
+            duck_enabled=cfg.duck_enabled,
+            duck_level=cfg.duck_level / 100.0,
+        )
+        if not self._gta6_service.start():
+            st = self._gta6_service.status()
+            self._gta6_tile.set_checked(False)
+            self._gta6_tile.set_status('error', st.error)
+            s.gta6.enabled = False
+            save_settings()
+            self._sb.showMessage(st.error, 6000)
+            return
+        self._gta6_status_timer.start()
+        self._refresh_gta6_status()
+        self._sb.showMessage(t('GTA6 Turkish Voice on.'), 4000)
+
+    def _on_gta6_volume_changed(self, value):
+        s = get_settings()
+        s.gta6.volume = int(value)
+        save_settings()
+        if self._gta6_service is not None:
+            self._gta6_service.set_volume(value / 100.0)
+
+    def _refresh_gta6_status(self):
+        if self._gta6_service is None:
+            self._gta6_tile.set_status('off')
+            return
+        st = self._gta6_service.status()
+        self._gta6_tile.set_status(st.state, st.error)
 
     def _make_metrics_card(self):
         card = SectionCard(t('Performance'))
@@ -2089,6 +2166,9 @@ class MainWindow(QMainWindow):
                 pass
         self._screen_translator.hide()
         self._tts_timer.stop()
+        self._gta6_status_timer.stop()
+        if self._gta6_service is not None:
+            self._gta6_service.stop()
         self._stop_speaker_matching()
         if self._tts_engine:
             self._tts_engine.disable()

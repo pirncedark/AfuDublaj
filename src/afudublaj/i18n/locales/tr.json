@@ -294,5 +294,17 @@
   "Lingolay — overlay preview": "Afu Dublaj — overlay önizleme",
   "Want Lingolay in your language? Translating the interface is a single JSON file — see CONTRIBUTING.md on GitHub.": "Afu Dublaj'yu kendi dilinizde mi istiyorsunuz? Arayüzü çevirmek tek bir JSON dosyası — GitHub'daki CONTRIBUTING.md'ye bakın.",
   "Natural voice (internet required)": "Doğal ses (internet gerekir)",
-  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Okunacak metin Microsoft konuşma servisine gönderilir. İnternet yoksa çevrimdışı ses kullanılır."
+  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Okunacak metin Microsoft konuşma servisine gönderilir. İnternet yoksa çevrimdışı ses kullanılır.",
+  "GTA6 Turkish Voice": "GTA6 Türkçe Ses",
+  "Speaks in-game character dialogue aloud in Turkish.": "Oyundaki konuşmaları otomatik Türkçe seslendirir.",
+  "Turn GTA6 Turkish dialogue voice on or off.": "GTA6 Türkçe seslendirmeyi açar veya kapatır.",
+  "GTA6 voice volume": "GTA6 ses seviyesi",
+  "GTA6 Turkish Voice on.": "GTA6 Türkçe Ses açık.",
+  "GTA6 Turkish Voice off.": "GTA6 Türkçe Ses kapatıldı.",
+  "Speaking": "Konuşuyor",
+  "Problem": "Sorun",
+  "Speech class list not found. Prepare the class file first.": "Ses sınıf listesi bulunamadı. Önce sınıf dosyasını hazırlayın.",
+  "Speech class file format is not recognized. Rebuild the class list.": "Ses sınıf dosyası okunamadı. Sınıf listesini yeniden oluşturun.",
+  "Could not read the speech class file. Check file permissions.": "Ses sınıf dosyası açılamadı. Dosya izinlerini kontrol edin.",
+  "Voice listener could not start. Close any other listener and try again.": "Ses dinleyici başlatılamadı. Açık başka bir dinleyici varsa kapatıp tekrar deneyin."
 }
