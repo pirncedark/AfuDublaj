@@ -69,6 +69,7 @@ class GTA6Config:
     ssh_host: str = 'sunucu@100.65.108.37'
     remote_ses_dir: str = '~/gta6-turkce-ses/ses'
     remote_fetch: bool = True
+    voice_server_url: str = 'http://100.65.108.37:47711'  # empty: fetch ready clips only
     duck_enabled: bool = True
     duck_level: int = 25
 

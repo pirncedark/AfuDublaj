@@ -788,18 +788,28 @@ class MainWindow(QMainWindow):
             AudioClipCache,
             Gta6VoiceService,
             SpeechClassFilter,
+            resolve_default_cache_dir,
             resolve_default_sinif_db,
         )
         cfg = s.gta6
         sinif_path = cfg.sinif_db_path or resolve_default_sinif_db()
-        cache = AudioClipCache(
-            cache_dir=cfg.cache_dir or None,
-            http_base_url=cfg.http_base_url,
-            ssh_host=cfg.ssh_host,
-            remote_ses_dir=cfg.remote_ses_dir,
-            remote_enabled=cfg.remote_fetch,
-        )
+        line_source = None
+        if cfg.voice_server_url and cfg.remote_fetch:
+            from afudublaj.game.gta6_server_voice import ServerLineSource
+            base_dir = Path(cfg.cache_dir) if cfg.cache_dir else resolve_default_cache_dir()
+            clip_dir = base_dir.parent / 'ses-cinsiyet'  # not mixed with clips in other voices
+            line_source = ServerLineSource(cfg.voice_server_url, local_dir=clip_dir)
+            cache = AudioClipCache(cache_dir=clip_dir, fetcher=line_source.fetch)
+        else:
+            cache = AudioClipCache(
+                cache_dir=cfg.cache_dir or None,
+                http_base_url=cfg.http_base_url,
+                ssh_host=cfg.ssh_host,
+                remote_ses_dir=cfg.remote_ses_dir,
+                remote_enabled=cfg.remote_fetch,
+            )
         self._gta6_service = Gta6VoiceService(
+            line_source=line_source,
             udp_host=cfg.udp_host,
             udp_port=cfg.udp_port,
             cache=cache,

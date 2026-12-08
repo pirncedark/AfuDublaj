@@ -1,0 +1,141 @@
+import importlib.util
+import socket
+import sqlite3
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from afudublaj.game.gta6_server_voice import SAMPLE_RATE, ServerLineSource
+from afudublaj.game.gta6_udp import AudioClipCache, Gta6VoiceService, SpeechClassFilter
+
+_spec = importlib.util.spec_from_file_location(
+    'gta6_voice_server', Path(__file__).resolve().parents[1] / 'scripts' / 'gta6_voice_server.py')
+server_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(server_mod)
+
+SPOKEN, HINT = '00001234', '00005678'
+
+
+def _tone(hz, seconds=1.0):
+    n = np.arange(int(seconds * SAMPLE_RATE))
+    return (0.2 * np.sin(2 * np.pi * hz * n / SAMPLE_RATE)).astype(np.float32)
+
+
+class _Capture:
+    error = None
+
+    def __init__(self, audio):
+        self.audio, self.asked = audio, []
+
+    def start(self):
+        return True
+
+    def stop(self):
+        pass
+
+    def recent(self, seconds):
+        self.asked.append(seconds)
+        return self.audio
+
+
+@pytest.fixture
+def server(tmp_path):
+    for file, sql, rows in (
+        ('sinif.sqlite', 'CREATE TABLE sinif(hash INTEGER PRIMARY KEY, sinif TEXT, guven REAL)',
+         [(0x1234, 'konusma', 1.0), (0x5678, 'arayuz_ipucu', 1.0)]),
+        ('replikler.sqlite', 'CREATE TABLE replik(hash INTEGER PRIMARY KEY, seslendirme_metni TEXT)',
+         [(0x1234, 'Hadi gidelim!'), (0x5678, 'Otur')]),
+    ):
+        db = sqlite3.connect(tmp_path / file)
+        db.execute(sql)
+        db.executemany(f'INSERT INTO {file.split(".")[0].replace("replikler", "replik")} VALUES({",".join("?" * len(rows[0]))})', rows)
+        db.commit()
+        db.close()
+    calls = {'classify': 0, 'tts': []}
+
+    def classify(audio):
+        calls['classify'] += 1
+        return 'female', 0.99
+
+    def synthesize(text, voice, dest):
+        calls['tts'].append((text, voice))
+        Path(dest).write_bytes(b'MP3' + voice.encode())
+
+    store = server_mod.VoiceStore(tmp_path, classify, synthesize)
+    httpd = ThreadingHTTPServer(('127.0.0.1', 0), server_mod.make_handler(store, {'127.0.0.1'}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{httpd.server_port}', calls, tmp_path
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_line_is_classified_once_then_served_without_audio(server, tmp_path):
+    url, calls, root = server
+    capture = _Capture(_tone(200))
+    source = ServerLineSource(url, capture=capture, capture_sec=0.7)
+    assert source.start()
+    capture.audio = _tone(200)
+    for _ in range(2):
+        source.prefetch(SPOKEN)
+        assert source.fetch(SPOKEN, root / 'out.mp3')
+    assert (root / 'out.mp3').read_bytes() == b'MP3en-US-AvaMultilingualNeural'
+    assert calls['classify'] == 1
+    assert sorted(v for _, v in calls['tts']) == ['en-US-AvaMultilingualNeural', 'en-US-BrianMultilingualNeural']
+    assert len(capture.asked) == 1  # second time: no audio taken or sent
+    source.stop()
+
+
+def test_hint_text_and_silence_are_not_voiced(server):
+    url, calls, root = server
+    source = ServerLineSource(url, capture=_Capture(np.zeros(SAMPLE_RATE, np.float32)), capture_sec=0.7)
+    assert source.start()
+    for line in (HINT, SPOKEN):
+        source.prefetch(line)
+        assert not source.fetch(line, root / 'out.mp3')
+    assert calls['classify'] == 0
+    assert all(text == 'Hadi gidelim!' for text, _ in calls['tts'])  # the hint is never synthesized
+    source.stop()
+
+
+def test_radio_filter():
+    rng = np.random.default_rng(0)
+    full = rng.normal(0, 0.1, SAMPLE_RATE).astype(np.float32)
+    spectrum = np.fft.rfft(full)
+    hz = np.fft.rfftfreq(len(full), 1 / SAMPLE_RATE)
+    spectrum[(hz < 300) | (hz > 3400)] = 0
+    assert server_mod.is_radio(np.fft.irfft(spectrum).astype(np.float32))
+    assert not server_mod.is_radio(full)
+
+
+def test_service_prefetches_and_plays(server):
+    url, calls, root = server
+    clips = root / 'clips'
+
+    class Player:
+        played = []
+
+        def play(self, path, volume, stop):
+            self.played.append(path.name)
+            return True
+
+        def close(self):
+            pass
+
+    source = ServerLineSource(url, capture=_Capture(_tone(200)), local_dir=clips, capture_sec=0.7)
+    service = Gta6VoiceService(
+        udp_port=0, cache=AudioClipCache(cache_dir=clips, fetcher=source.fetch),
+        class_filter=SpeechClassFilter(root / 'sinif.sqlite'), duck_enabled=False,
+        player=Player(), line_source=source)
+    assert service.start()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.sendto(f'{SPOKEN}\n'.encode(), ('127.0.0.1', service.status().bound_port))
+    sock.close()
+    deadline = time.monotonic() + 5
+    while not Player.played and time.monotonic() < deadline:
+        time.sleep(0.02)
+    service.stop()
+    assert Player.played == [f'{SPOKEN}.mp3']

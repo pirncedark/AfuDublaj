@@ -794,7 +794,9 @@ class Gta6VoiceService:
         max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
         max_age_sec: float = DEFAULT_MAX_AGE_SEC,
         on_state_change: Callable[[Gta6Status], None] | None = None,
+        line_source=None,
     ):
+        self._line_source = line_source
         self._host = udp_host
         self._port = int(udp_port)
         self._cache = cache or AudioClipCache()
@@ -878,6 +880,12 @@ class Gta6VoiceService:
                 )
             return False
 
+        if self._line_source is not None and not self._line_source.start():
+            sock.close()
+            with self._lock:
+                self._emit_status_locked(state='error', error=self._line_source.error)
+            return False
+
         bound_port = sock.getsockname()[1]
         self._stop.clear()
         with self._lock:
@@ -917,6 +925,8 @@ class Gta6VoiceService:
         if self._ducker is not None:
             self._ducker.stop()
         self._player.close()
+        if self._line_source is not None:
+            self._line_source.stop()
         with self._lock:
             self._emit_status_locked(state='off', error='', active_hash='', bound_port=0)
 
@@ -944,6 +954,9 @@ class Gta6VoiceService:
             with self._lock:
                 self._emit_status_locked(skipped_class_count=self._status.skipped_class_count + 1)
             return False
+
+        if self._line_source is not None:
+            self._line_source.prefetch(hash_hex)  # the original line is audible now
 
         with self._lock:
             if len(self._queue) >= self._max_queue_size:

@@ -306,5 +306,6 @@
   "Speech class list not found. Prepare the class file first.": "Ses sınıf listesi bulunamadı. Önce sınıf dosyasını hazırlayın.",
   "Speech class file format is not recognized. Rebuild the class list.": "Ses sınıf dosyası okunamadı. Sınıf listesini yeniden oluşturun.",
   "Could not read the speech class file. Check file permissions.": "Ses sınıf dosyası açılamadı. Dosya izinlerini kontrol edin.",
-  "Voice listener could not start. Close any other listener and try again.": "Ses dinleyici başlatılamadı. Açık başka bir dinleyici varsa kapatıp tekrar deneyin."
+  "Voice listener could not start. Close any other listener and try again.": "Ses dinleyici başlatılamadı. Açık başka bir dinleyici varsa kapatıp tekrar deneyin.",
+  "Could not listen to the game sound. Restart Windows audio and try again.": "Oyun sesi dinlenemedi. Windows sesini yeniden başlatıp tekrar deneyin."
 }
