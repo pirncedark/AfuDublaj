@@ -139,3 +139,29 @@ def test_service_prefetches_and_plays(server):
         time.sleep(0.02)
     service.stop()
     assert Player.played == [f'{SPOKEN}.mp3']
+
+
+def test_tone_follows_the_line():
+    assert server_mod.prosody('Hadi gidelim.') == {'rate': '+0%', 'pitch': '+0Hz', 'volume': '+0%'}
+    assert server_mod.prosody('Kaç!')['rate'] == '+8%'
+    assert server_mod.prosody('Siktir git!')['volume'] == '+20%'
+    assert server_mod.prosody('Bilmiyorum...')['rate'] == '-10%'
+    assert server_mod.prosody('Şşt, sessiz ol.')['volume'] == '-35%'
+
+
+def test_each_speaker_keeps_a_voice_and_can_be_named(tmp_path):
+    vectors = {1: np.array([1, 0, 0], np.float32), 2: np.array([0, 1, 0], np.float32)}
+    book = server_mod.SpeakerBook(tmp_path, lambda audio: vectors[int(audio[0])])
+
+    def line(who):
+        return book.assign(np.full(100, who, np.float32), 'male')
+
+    first = {line(1) for _ in range(5)}
+    second = {line(2) for _ in range(5)}
+    assert len(first) == 1 and len(second) == 1 and first != second
+    a, b = first.pop(), second.pop()
+    assert book.voice(a, 'male') == 'en-US-BrianMultilingualNeural'
+    assert book.voice(b, 'male') == 'en-US-AndrewMultilingualNeural'
+    (tmp_path / 'kumeler.json').write_text('{"%d": "jason"}' % b)
+    assert book.voice(b, 'male') == 'en-US-BrianMultilingualNeural'
+    assert len(list((tmp_path / 'kume-ornek').glob('*.wav'))) == 6

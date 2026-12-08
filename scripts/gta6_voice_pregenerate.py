@@ -128,11 +128,6 @@ async def run(root, jobs, concurrency, synthesize):
     report()
 
 
-async def edge_synthesize(text, voice, dest):
-    import edge_tts
-    await edge_tts.Communicate(text, voice).save(str(dest))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
@@ -143,7 +138,7 @@ def main():
     jobs = load_jobs(root, Path(args.seen_log) if args.seen_log else None)
     counts = [sum(1 for j in jobs if j[0] == p) for p in range(4)]
     print(f'tekil metin {len(jobs)}; oncelik 0/1/2/3 = {counts}', flush=True)
-    asyncio.run(run(root, jobs, args.concurrency, edge_synthesize))
+    asyncio.run(run(root, jobs, args.concurrency, server.edge_save))
 
 
 if __name__ == '__main__':
