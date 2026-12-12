@@ -374,6 +374,13 @@ class VoiceStore:
         return dest.read_bytes()
 
     def out(self, hash_hex, voice, text, censor):
+        # XTTS (erkek Damien, kadın Claribel): üretildiyse sabit, doğal Türkçe ses.
+        gender = next((g for g, v in self.profile['voices'].items() if v == voice), None)
+        if gender:
+            swear = censor and SWEAR_SPAN.search(text)
+            xtts = self.root / ('ses-xtts-sansur' if swear else 'ses-xtts') / f'{hash_hex}_{gender}.mp3'
+            if xtts.is_file() and xtts.stat().st_size > 0:
+                return xtts.read_bytes()
         body = self.clip(hash_hex, voice, text)
         if not censor or not SWEAR_SPAN.search(text):
             return body
