@@ -857,6 +857,8 @@ class Gta6VoiceService:
         """MODE_OFF: stay silent; MODE_ON: dub; MODE_CENSORED: dub with swears as 'Lanet olsun'."""
         if mode not in (MODE_OFF, MODE_ON, MODE_CENSORED):
             return
+        if mode != self._mode:
+            logger.info('[GTA6] Mode %d', mode)
         self._mode = mode
         censor = mode == MODE_CENSORED
         self._cache.set_censor(censor)
@@ -1051,6 +1053,8 @@ class Gta6VoiceService:
                 with self._lock:
                     self._emit_status_locked(skipped_missing_count=self._status.skipped_missing_count + 1)
                 continue
+            logger.info('[GTA6] Play %s %s after %.0f ms', hash_hex, source,
+                        (time.monotonic() - enqueued_at) * 1000)
 
             with self._lock:
                 self._emit_status_locked(
