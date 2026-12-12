@@ -53,12 +53,14 @@ def isler():
         else:
             oncelik = 2
         cinsler = {duyulan[h]} if h in duyulan else set(SESLER)
-        surumler = [(metin, False)]
-        if srv.SWEAR_SPAN.search(metin):
-            surumler.append((srv.SWEAR_SPAN.sub('lanet olsun', metin), True))
-        for m, sansur in surumler:
-            e = metinler.setdefault((m, sansur), [oncelik, set(), []])
-            e[0] = min(e[0], oncelik)
+        surumler = [(metin, False, oncelik)]
+        sansurlu = srv.censor_text(metin)
+        if sansurlu != metin:
+            # Sansürlü sürüm önce; küfürlü özgün sürüm en sona (kullanıcı kararı 12 Ara).
+            surumler = [(sansurlu, True, oncelik), (metin, False, 3)]
+        for m, sansur, onc in surumler:
+            e = metinler.setdefault((m, sansur), [onc, set(), []])
+            e[0] = min(e[0], onc)
             e[1] |= cinsler
             e[2].append(h)
     out = []

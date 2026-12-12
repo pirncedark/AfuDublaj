@@ -42,7 +42,27 @@ PATH_RE = re.compile(r'^/ses/([0-9a-f]{8})(\?sansur=1)?$')
 SWEAR_SPAN = re.compile(
     r"(has+iktir|siktir(\s+git|\s+ol)?|sikey[ia]m|sikerim|sikim|sikik\w*|sikti\w*|sikiş\w*|\bsik\w*"
     r"|amına\s+(koy\w*|soku\w*)|amına|amk|\bamcık\w*|orospu(\s+çocuğu)?\w*|piç\w*|göt\w*|kaltak\w*"
-    r"|yavşak\w*|pezevenk\w*|ibne\w*|kahpe\w*|sürtük\w*|şerefsiz\w*|puşt\w*|gavat\w*)", re.I)
+    r"|yavşak\w*|pezevenk\w*|ibne\w*|kahpe\w*|sürtük\w*|şerefsiz\w*|puşt\w*|gavat\w*"
+    # cinsel ve ağır argo (12 Ara kullanıcı kararı)
+    r"|\bseviş\w*|\bdalyar+ak\w*|\bfahişe\w*|\bkevaşe\w*|\bkaşar\w*"
+    r"|\banan(ı|ın|ıza|ızı)(\s+\w+)?|\bavra[dt]\w*|\bbok\b|\boç\b)", re.I)
+# Önce yumuşatılan argo ve cinsel isimler; cümle bozulmasın diye 'lanet olsun' yerine.
+MILD = [
+    (re.compile(r'\btaş+ak(\s+m[ıi])?\s+geç', re.I), lambda m: 'dalga' + (' mı' if m.group(1) else '') + ' geç'),
+    (re.compile(r'\b(seks|porno|yar+ak|taş+ak|çük)\w*', re.I), 'şey'),
+    (re.compile(r'\s*\blan\b', re.I), ''),
+    (re.compile(r'\bboktan\b', re.I), 'berbat'),
+]
+
+
+def censor_text(text):
+    """Sansürlü metin: küfürler 'lanet olsun', cinsel isimler 'şey', hafif argo yumuşatılmış."""
+    out = text
+    for pattern, repl in MILD:
+        out = pattern.sub(repl, out)
+    out = SWEAR_SPAN.sub('lanet olsun', out)
+    out = re.sub(r'\s+([,!?.])', r'\1', re.sub(r'\s{2,}', ' ', out)).strip(' ,')
+    return out[:1].upper() + out[1:] if out else out
 CURSE_TEXT = 'Lanet olsun!'
 logger = logging.getLogger('gta6-voice')
 
@@ -377,7 +397,7 @@ class VoiceStore:
         gender = next((g for g, v in self.profile['voices'].items() if v == voice), None)
         if not gender:
             return None
-        swear = censor and SWEAR_SPAN.search(text)
+        swear = censor and censor_text(text) != text
         path = self.root / ('ses-xtts-sansur' if swear else 'ses-xtts') / f'{hash_hex}_{gender}.mp3'
         return path if path.is_file() and path.stat().st_size > 0 else None
     def out(self, hash_hex, voice, text, censor):
