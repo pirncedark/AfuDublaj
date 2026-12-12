@@ -17,7 +17,11 @@ from afudublaj.game.gta6_udp import (
     Gta6VoiceService,
     SmoothAudioDucker,
     SpeechClassFilter,
+    MODE_CENSORED,
+    MODE_OFF,
+    MODE_ON,
     parse_hash_datagram,
+    parse_mode_datagram,
 )
 
 
@@ -376,3 +380,33 @@ def test_gta6_service_missing_sinif_db_sets_error(tmp_path):
     assert st.state == 'error'
     assert st.error
 
+
+
+def test_mode_datagram_off_and_censored(tmp_path):
+    assert parse_mode_datagram(b'mod:2\n') == MODE_CENSORED
+    assert parse_mode_datagram('mod:0') == MODE_OFF
+    assert parse_mode_datagram(b'mod:9\n') is None
+    assert parse_mode_datagram(b'00001234\n') is None
+    assert parse_hash_datagram(b'mod:1\n') is None
+
+    db_path = tmp_path / 'sinif.sqlite'
+    _make_sinif_db(db_path, [('0000aaaa', 'konusma')])
+    plain = tmp_path / 'ses'
+    plain.mkdir()
+    (plain / '0000aaaa.mp3').write_bytes(b'ID3-plain')
+    censored = tmp_path / 'ses-sansur'
+    censored.mkdir()
+    (censored / '0000aaaa.mp3').write_bytes(b'ID3-censored')
+    cache = AudioClipCache(cache_dir=plain, fetcher=lambda h, t: False)
+    svc = Gta6VoiceService(udp_host='127.0.0.1', udp_port=0, cache=cache,
+                           class_filter=SpeechClassFilter(db_path), player=_FakePlayer(), duck_enabled=False)
+    assert svc.mode == MODE_ON
+    assert svc.ingest_hash(b'mod:0\n') is False and svc.mode == MODE_OFF
+    assert svc.ingest_hash(b'0000aaaa\n') is False  # silent while off
+    svc.ingest_hash(b'mod:2\n')
+    assert svc.mode == MODE_CENSORED
+    path, _ = cache.fetch('0000aaaa')
+    assert path.read_bytes() == b'ID3-censored'
+    svc.ingest_hash(b'mod:1\n')
+    path, _ = cache.fetch('0000aaaa')
+    assert path.read_bytes() == b'ID3-plain'

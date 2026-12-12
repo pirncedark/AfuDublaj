@@ -28,17 +28,102 @@ import numpy as np
 
 RATE = 16000
 MAX_BODY = RATE * 2 * 4  # 4 seconds
-VOICES = {'male': 'en-US-BrianMultilingualNeural', 'female': 'en-US-AvaMultilingualNeural'}
-MALE_EXTRA = ['en-US-AndrewMultilingualNeural', 'en-AU-WilliamMultilingualNeural',
-              'it-IT-GiuseppeMultilingualNeural', 'ko-KR-HyunsuMultilingualNeural']
-FEMALE_EXTRA = ['en-US-EmmaMultilingualNeural', 'pt-BR-ThalitaMultilingualNeural']
-NAMED = {'jason': VOICES['male'], 'lucia': VOICES['female']}
+DEFAULT_VOICES = {'male': 'en-US-BrianMultilingualNeural', 'female': 'en-US-AvaMultilingualNeural'}
+DEFAULT_MALE_EXTRA = ['en-US-AndrewMultilingualNeural', 'en-AU-WilliamMultilingualNeural',
+                      'it-IT-GiuseppeMultilingualNeural', 'ko-KR-HyunsuMultilingualNeural']
+DEFAULT_FEMALE_EXTRA = ['en-US-EmmaMultilingualNeural', 'pt-BR-ThalitaMultilingualNeural']
+DEFAULT_NAMED = {'jason': DEFAULT_VOICES['male'], 'lucia': DEFAULT_VOICES['female']}
 SAME_SPEAKER = 0.4      # cosine; measured on one-second clips, see s5/esik.py
 STABLE_LINES = 5        # a speaker gets a voice of their own after this many lines
 SWEARS = re.compile(r'siktir|amına|\bpiç|\bsikik|göt|orospu|kaltak', re.I)
 WHISPER = re.compile(r'fısıl|\bşşt|\bşş+\b|sessiz ol', re.I)
-PATH_RE = re.compile(r'^/ses/([0-9a-f]{8})$')
+PATH_RE = re.compile(r'^/ses/([0-9a-f]{8})(\?sansur=1)?$')
+# Küfür sansürü: küfür sözcüğü (ya da kalıbı) yerine o sesin tek 'Lanet olsun!' klibi.
+SWEAR_SPAN = re.compile(
+    r"(has+iktir|siktir(\s+git|\s+ol)?|sikey[ia]m|sikerim|sikim|sikik\w*|sikti\w*|sikiş\w*|\bsik\w*"
+    r"|amına\s+(koy\w*|soku\w*)|amına|amk|\bamcık\w*|orospu(\s+çocuğu)?\w*|piç\w*|göt\w*|kaltak\w*"
+    r"|yavşak\w*|pezevenk\w*|ibne\w*|kahpe\w*|sürtük\w*|şerefsiz\w*|puşt\w*|gavat\w*)", re.I)
+CURSE_TEXT = 'Lanet olsun!'
 logger = logging.getLogger('gta6-voice')
+
+
+def _character_aliases(key, info):
+    """Return normalized lowercase lookup keys for a character entry."""
+    raw = [key, key.replace('_', '-'), info.get('gorunen_ad', '')] + list(info.get('takma_adlar', []))
+    out = set()
+    for item in raw:
+        norm = (item or '').strip().lower()
+        if norm:
+            out.add(norm)
+            out.add(norm.replace("'", ''))
+    return out
+
+
+def load_character_profile(root=None):
+    """Load character voices, pool order and aliases from karakter_ses_yapisi.json."""
+    candidates = []
+    if root is not None:
+        candidates.append(Path(root) / 'karakter_ses_yapisi.json')
+    candidates.append(Path(__file__).with_name('karakter_ses_yapisi.json'))
+    data = None
+    for path in candidates:
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding='utf-8'))
+                break
+            except (OSError, ValueError) as exc:
+                logger.warning('karakter_ses_yapisi.json okunamadi (%s): %s', path, exc)
+    if not isinstance(data, dict):
+        return {
+            'voices': dict(DEFAULT_VOICES),
+            'male_extra': list(DEFAULT_MALE_EXTRA),
+            'female_extra': list(DEFAULT_FEMALE_EXTRA),
+            'named': dict(DEFAULT_NAMED),
+            'genders': {'jason': 'male', 'lucia': 'female'},
+            'default_voice': DEFAULT_MALE_EXTRA[0],
+        }
+    gdefaults = data.get('cinsiyet_varsayilanlari', {})
+    voices = {
+        'male': gdefaults.get('erkek') or DEFAULT_VOICES['male'],
+        'female': gdefaults.get('kadin') or DEFAULT_VOICES['female'],
+    }
+    pool = data.get('ses_havuzu', {})
+    male_extra = [v for v in pool.get('erkek', DEFAULT_MALE_EXTRA) if v != voices['male']] or list(DEFAULT_MALE_EXTRA)
+    female_extra = [v for v in pool.get('kadin', DEFAULT_FEMALE_EXTRA) if v != voices['female']] or list(DEFAULT_FEMALE_EXTRA)
+    named, genders = {}, {}
+    for key, info in data.get('ana_karakterler', {}).items():
+        voice = (info or {}).get('ses')
+        if not voice:
+            continue
+        gender = 'female' if info.get('cinsiyet') == 'kadin' else 'male'
+        for alias in _character_aliases(key, info):
+            named[alias] = voice
+            genders[alias] = gender
+    return {
+        'voices': voices,
+        'male_extra': male_extra,
+        'female_extra': female_extra,
+        'named': named or dict(DEFAULT_NAMED),
+        'genders': genders,
+        'default_voice': data.get('varsayilan_ses') or male_extra[0],
+    }
+
+
+def resolve_character_voice(name, profile):
+    """Map a character name or alias to its configured TTS voice (or keep explicit voice ID)."""
+    clean = (name or '').strip()
+    if not clean:
+        return None
+    low = clean.lower()
+    named = profile['named']
+    return named.get(low) or named.get(low.replace("'", '')) or clean
+
+
+_DEFAULT_PROFILE = load_character_profile()
+VOICES = _DEFAULT_PROFILE['voices']
+MALE_EXTRA = _DEFAULT_PROFILE['male_extra']
+FEMALE_EXTRA = _DEFAULT_PROFILE['female_extra']
+NAMED = _DEFAULT_PROFILE['named']
 
 
 def is_radio(audio):
@@ -115,6 +200,7 @@ class SpeakerBook:
     def __init__(self, root, embed):
         self.root = Path(root)
         self.embed = embed
+        self.profile = load_character_profile(self.root)
         self.samples = self.root / 'kume-ornek'
         self.samples.mkdir(exist_ok=True)
         self._lock = threading.Lock()
@@ -148,7 +234,8 @@ class SpeakerBook:
                     if count == STABLE_LINES:
                         taken = [r[0] for r in db.execute('SELECT ses FROM kume WHERE cinsiyet=? AND ses IS NOT NULL', (gender,))]
                         # the first frequent man/woman are most likely the two leads
-                        order = [VOICES[gender]] + (MALE_EXTRA if gender == 'male' else FEMALE_EXTRA)
+                        extra = self.profile['male_extra'] if gender == 'male' else self.profile['female_extra']
+                        order = [self.profile['voices'][gender]] + extra
                         voice = next((x for x in order if x not in taken), order[1 + len(taken) % (len(order) - 1)])
                         db.execute('UPDATE kume SET ses=? WHERE id=?', (voice, best))
             finally:
@@ -167,17 +254,18 @@ class SpeakerBook:
         except (OSError, ValueError):
             named = None
         if named:
-            return NAMED.get(named.lower(), named)
+            return resolve_character_voice(named, self.profile)
         db = self._db()
         try:
             row = db.execute('SELECT ses FROM kume WHERE id=?', (group,)).fetchone()
         finally:
             db.close()
-        return (row and row[0]) or VOICES[gender]
+        return (row and row[0]) or self.profile['voices'][gender]
 
 
-def clip_name(hash_hex, voice):
-    key = next((g for g, v in VOICES.items() if v == voice), voice)
+def clip_name(hash_hex, voice, voices=None):
+    table = voices or VOICES
+    key = next((g for g, v in table.items() if v == voice), voice)
     return f'{hash_hex}_{key}.mp3'
 
 
@@ -208,6 +296,7 @@ class VoiceStore:
     def __init__(self, root, classify, synthesize=edge_tts_synthesize, speakers=None):
         self.speakers = speakers          # SpeakerBook or None
         self.root = Path(root)
+        self.profile = speakers.profile if speakers is not None else load_character_profile(self.root)
         self.clips = self.root / 'ses-cinsiyet'
         self.clips.mkdir(parents=True, exist_ok=True)
         self.classify = classify          # audio -> ('male'|'female'|None, confidence)
@@ -215,28 +304,46 @@ class VoiceStore:
         self._locks = {}
         self._guard = threading.Lock()
         self._tts_slots = threading.Semaphore(4)
+        self._has_speaker_col = self._detect_speaker_col()
         with self._db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS cinsiyet(hash TEXT PRIMARY KEY, cinsiyet TEXT, guven REAL, zaman REAL, kume INTEGER)')
 
     def _db(self):
         return sqlite3.connect(self.root / 'cinsiyet.sqlite', timeout=10)
 
-    def _query(self, file, sql, args):
+    def _query(self, file, sql, args, fetch_all=False):
         db = sqlite3.connect(f'file:{self.root / file}?mode=ro', uri=True, timeout=10)
         try:
-            return db.execute(sql, args).fetchone()
+            cur = db.execute(sql, args)
+            return cur.fetchall() if fetch_all else cur.fetchone()
         finally:
             db.close()
 
-    def spoken_text(self, hash_hex):
-        """Text to read, or None when the line is not a character's spoken line."""
+    def _detect_speaker_col(self):
+        try:
+            cols = self._query('replikler.sqlite', 'PRAGMA table_info(replik)', (), fetch_all=True)
+            return any(col[1] == 'konusan_adi' for col in cols)
+        except sqlite3.Error:
+            return False
+
+    def spoken_line(self, hash_hex):
+        """Return (text, speaker_name) or (None, None) when the line is not spoken dialogue."""
         key = int(hash_hex, 16)
         cls = self._query('sinif.sqlite', 'SELECT sinif FROM sinif WHERE hash=?', (key,))
         if not cls or cls[0] != 'konusma':
-            return None
-        row = self._query('replikler.sqlite', 'SELECT seslendirme_metni FROM replik WHERE hash=?', (key,))
+            return None, None
+        sql = ('SELECT seslendirme_metni, konusan_adi FROM replik WHERE hash=?'
+               if self._has_speaker_col else 'SELECT seslendirme_metni FROM replik WHERE hash=?')
+        row = self._query('replikler.sqlite', sql, (key,))
         text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>|~[^~]*~', ' ', row[0] if row else '')).strip()
-        return text if re.search(r'\w', text) else None
+        if not re.search(r'\w', text):
+            return None, None
+        speaker = row[1].strip() if (self._has_speaker_col and row and len(row) > 1 and row[1]) else None
+        return text, speaker
+
+    def spoken_text(self, hash_hex):
+        """Text to read, or None when the line is not a character's spoken line."""
+        return self.spoken_line(hash_hex)[0]
 
     def known_line(self, hash_hex):
         db = self._db()
@@ -255,7 +362,7 @@ class VoiceStore:
             db.close()
 
     def clip(self, hash_hex, voice, text):
-        dest = self.clips / clip_name(hash_hex, voice)
+        dest = self.clips / clip_name(hash_hex, voice, self.profile['voices'])
         with self._guard:
             lock = self._locks.setdefault(dest.name, threading.Lock())
         with lock:
@@ -266,21 +373,95 @@ class VoiceStore:
                 os.replace(tmp, dest)
         return dest.read_bytes()
 
+    def out(self, hash_hex, voice, text, censor):
+        body = self.clip(hash_hex, voice, text)
+        if not censor or not SWEAR_SPAN.search(text):
+            return body
+        try:
+            return self.censored(hash_hex, voice, text)
+        except Exception as exc:
+            logger.warning('%s censor failed: %s', hash_hex, exc)
+            return self.curse(voice).read_bytes()
+    def curse(self, voice):
+        dest = self.root / 'sansur' / 'lanet' / f'{voice}.mp3'
+        if not dest.is_file() or dest.stat().st_size == 0:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f'.{dest.name}.tmp')
+            with self._tts_slots:
+                self.synthesize(CURSE_TEXT, voice, tmp)
+            os.replace(tmp, dest)
+        return dest
+    def swear_spans(self, hash_hex, voice, text, source):
+        """[[start_s, end_s], ...]: Whisper timings when known, else by character position."""
+        gender = next((g for g, v in self.profile['voices'].items() if v == voice), None)
+        db_path = self.root / 'sansur' / 'sansur.sqlite'
+        if gender and db_path.is_file():
+            try:
+                row = self._query('sansur/sansur.sqlite', 'SELECT araliklar FROM sansur WHERE hash=? AND cinsiyet=?',
+                                  (hash_hex, gender))
+                if row and row[0] and row[0] != 'null':
+                    return json.loads(row[0])
+            except sqlite3.Error:
+                pass
+        length = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0',
+                                       str(source)], capture_output=True, text=True, timeout=10).stdout or 0)
+        return [[length * m.start() / len(text), length * m.end() / len(text)] for m in SWEAR_SPAN.finditer(text)]
+    def censored(self, hash_hex, voice, text):
+        source = self.clips / clip_name(hash_hex, voice, self.profile['voices'])
+        dest = self.root / 'ses-sansur' / source.name
+        if dest.is_file() and dest.stat().st_size > 0:
+            return dest.read_bytes()
+        dest.parent.mkdir(exist_ok=True)
+        curse = self.curse(voice)
+        spans = self.swear_spans(hash_hex, voice, text, source)
+        parts, labels, at = [], [], 0.0
+        for start, end in spans:
+            if start > at + 0.02:
+                parts.append(f'[0:a]atrim={at:.3f}:{start:.3f},asetpts=PTS-STARTPTS[p{len(parts)}]')
+                labels.append(f'[p{len(parts) - 1}]')
+            labels.append('[1:a]')
+            at = max(at, end)
+        parts.append(f'[0:a]atrim=start={at:.3f},asetpts=PTS-STARTPTS[p{len(parts)}]')
+        labels.append(f'[p{len(parts) - 1}]')
+        curses = labels.count('[1:a]')
+        graph = ';'.join(parts)
+        if curses > 1:
+            graph += ';[1:a]asplit=' + str(curses) + ''.join(f'[c{i}]' for i in range(curses))
+            k = iter(range(curses))
+            labels = [f'[c{next(k)}]' if x == '[1:a]' else x for x in labels]
+        graph += ';' + ''.join(labels) + f'concat=n={len(labels)}:v=0:a=1[o]'
+        tmp = dest.with_name(f'.{dest.name}.tmp')
+        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(source), '-i', str(curse),
+                        '-filter_complex', graph, '-map', '[o]', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame',
+                        '-b:a', '32k', '-f', 'mp3', str(tmp)], check=True, timeout=30)
+        os.replace(tmp, dest)
+        return dest.read_bytes()
     def _prepare(self, hash_hex, voice, text):
         try:
             self.clip(hash_hex, voice, text)
         except Exception as exc:
             logger.warning('%s %s prepare failed: %s', hash_hex, voice, exc)
 
-    def handle(self, hash_hex, pcm):
+    def handle(self, hash_hex, pcm, censor=False):
         """Return (status, body, headers). pcm is None for GET."""
-        text = self.spoken_text(hash_hex)
+        text, speaker = self.spoken_line(hash_hex)
         if text is None:
             return 204, b'', {'X-Neden': 'konusma_degil'}
+        if speaker:
+            low = speaker.lower()
+            char_voice = self.profile['named'].get(low) or self.profile['named'].get(low.replace("'", ''))
+            if char_voice:
+                char_gender = self.profile['genders'].get(
+                    low, self.profile['genders'].get(low.replace("'", ''), 'male'))
+                return 200, self.out(hash_hex, char_voice, text, censor), {
+                    'X-Cinsiyet': char_gender,
+                    'X-Karakter': speaker,
+                    'Content-Type': 'audio/mpeg',
+                }
         gender, group = self.known_line(hash_hex)
         if gender is None:
             if pcm is None:
-                for voice in VOICES.values():
+                for voice in self.profile['voices'].values():
                     threading.Thread(target=self._prepare, args=(hash_hex, voice, text), daemon=True).start()
                 return 404, b'', {}
             audio = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32) / 32768
@@ -294,8 +475,9 @@ class VoiceStore:
             if self.speakers is not None:
                 group = self.speakers.assign(audio, gender)
             self.remember(hash_hex, gender, confidence, group)
-        voice = self.speakers.voice(group, gender) if self.speakers is not None and group else VOICES[gender]
-        return 200, self.clip(hash_hex, voice, text), {'X-Cinsiyet': gender, 'Content-Type': 'audio/mpeg'}
+        voice = (self.speakers.voice(group, gender) if self.speakers is not None and group
+                 else self.profile['voices'][gender])
+        return 200, self.out(hash_hex, voice, text, censor), {'X-Cinsiyet': gender, 'Content-Type': 'audio/mpeg'}
 
 
 def make_handler(store, allowed):
@@ -330,12 +512,12 @@ def make_handler(store, allowed):
                 return self._reply(400)
             started = time.perf_counter()
             try:
-                status, body, headers = store.handle(match.group(1), pcm)
+                status, body, headers = store.handle(match.group(1), pcm, censor=bool(match.group(2)))
             except Exception as exc:
                 logger.warning('%s failed: %s', match.group(1), exc)
                 return self._reply(502)
             logger.info('%s %s %s %s %.0f ms', self.command, match.group(1), status,
-                        headers.get('X-Neden') or headers.get('X-Cinsiyet') or '-',
+                        headers.get('X-Karakter') or headers.get('X-Neden') or headers.get('X-Cinsiyet') or '-',
                         (time.perf_counter() - started) * 1000)
             self._reply(status, body, headers)
 

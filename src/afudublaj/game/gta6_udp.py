@@ -58,6 +58,20 @@ _PREF_TABLES = ('sinif', 'siniflar', 'replik_sinif', 'replik', 'lines')
 _CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
+MODE_OFF, MODE_ON, MODE_CENSORED = 0, 1, 2
+_MODE_RE = re.compile(r'^mod:([012])$')
+
+
+def parse_mode_datagram(payload: bytes | str) -> int | None:
+    """b'mod:2\\n' from the launcher's F8 key -> 2; anything else -> None."""
+    if isinstance(payload, (bytes, bytearray)):
+        payload = payload.decode('ascii', errors='replace')
+    if not isinstance(payload, str):
+        return None
+    match = _MODE_RE.match(payload.strip())
+    return int(match.group(1)) if match else None
+
+
 def parse_hash_datagram(payload: bytes | str) -> str | None:
     """Parse a UDP payload like b'00001234\\n' into an 8-char lowercase hex string."""
     if isinstance(payload, (bytes, bytearray)):
@@ -253,6 +267,13 @@ class AudioClipCache:
         self._missing_until: OrderedDict[str, float] = OrderedDict()
         self._transport_failures = 0
         self._circuit_open_until = 0.0
+        self._plain_dir = self.cache_dir
+
+    def set_censor(self, on: bool) -> None:
+        """Censored clips live in a sibling folder, so the two never mix."""
+        self.cache_dir = self._plain_dir.parent / f'{self._plain_dir.name}-sansur' if on else self._plain_dir
+        with self._lock:
+            self._missing_until.clear()
 
     def local_path(self, hash_hex: str) -> Path:
         return self.cache_dir / f'{hash_hex}.mp3'
@@ -826,6 +847,26 @@ class Gta6VoiceService:
         self._queued_hashes: set[str] = set()
         self._recent_seen: dict[str, float] = {}
         self._status = Gta6Status()
+        self._mode = MODE_ON
+
+    @property
+    def mode(self) -> int:
+        return self._mode
+
+    def set_mode(self, mode: int) -> None:
+        """MODE_OFF: stay silent; MODE_ON: dub; MODE_CENSORED: dub with swears as 'Lanet olsun'."""
+        if mode not in (MODE_OFF, MODE_ON, MODE_CENSORED):
+            return
+        self._mode = mode
+        censor = mode == MODE_CENSORED
+        self._cache.set_censor(censor)
+        if self._line_source is not None and hasattr(self._line_source, 'set_censor'):
+            self._line_source.set_censor(censor)
+        with self._lock:
+            if mode == MODE_OFF:
+                self._queue.clear()
+                self._queued_hashes.clear()
+            self._emit_status_locked()
 
     @property
     def is_running(self) -> bool:
@@ -932,6 +973,12 @@ class Gta6VoiceService:
 
     def ingest_hash(self, raw_payload: bytes | str) -> bool:
         """Validate, deduplicate, class-filter, and enqueue one incoming hash payload."""
+        mode = parse_mode_datagram(raw_payload)
+        if mode is not None:
+            self.set_mode(mode)
+            return False
+        if self._mode == MODE_OFF:
+            return False
         hash_hex = parse_hash_datagram(raw_payload)
         if hash_hex is None:
             return False

@@ -54,7 +54,17 @@ class ServerLineSource:
         self._lock = threading.Lock()
         self._pending: OrderedDict[str, Future] = OrderedDict()
         self._pool: ThreadPoolExecutor | None = None
+        self._plain_dir = self._local_dir
+        self._censor = False
         self.error = ''
+
+    def set_censor(self, on: bool) -> None:
+        """Ask the server for clips with swears read as 'Lanet olsun'; kept in their own folder."""
+        self._censor = bool(on)
+        if self._plain_dir is not None:
+            self._local_dir = self._plain_dir.parent / f'{self._plain_dir.name}-sansur' if on else self._plain_dir
+        with self._lock:
+            self._pending.clear()
 
     def start(self) -> bool:
         if not self._capture.start():
@@ -101,7 +111,8 @@ class ServerLineSource:
         return True
 
     def _request(self, hash_hex: str, pcm: bytes | None) -> tuple[int, bytes]:
-        request = urllib.request.Request(f'{self._base}/ses/{hash_hex}', data=pcm,
+        query = '?sansur=1' if self._censor else ''
+        request = urllib.request.Request(f'{self._base}/ses/{hash_hex}{query}', data=pcm,
                                          method='GET' if pcm is None else 'POST')
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
