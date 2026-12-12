@@ -26,6 +26,8 @@ SAMPLE_RATE = 16000
 CAPTURE_SEC = 1.0
 RING_SEC = 4.0
 MAX_PENDING = 32
+# fetch() result: play the clip but do not keep it (not the final XTTS voice yet).
+TEMPORARY = 'temporary'
 
 
 class ServerLineSource:
@@ -93,7 +95,9 @@ class ServerLineSource:
             while len(self._pending) > MAX_PENDING:
                 self._pending.popitem(last=False)[1].cancel()
 
-    def fetch(self, hash_hex: str, tmp: Path) -> bool:
+    def fetch(self, hash_hex: str, tmp: Path) -> bool | str:
+        """True: keep the clip (the final XTTS voice); TEMPORARY: play it but ask the server
+        again next time, so the XTTS voice replaces it as soon as it is made."""
         with self._lock:
             future = self._pending.pop(hash_hex, None)
         if future is None:
@@ -101,27 +105,28 @@ class ServerLineSource:
         try:
             # A voice that arrives much later would talk over another scene: skip it. The server
             # still finishes the clip, so the same line is instant next time.
-            clip = future.result(timeout=self._max_wait)
+            result = future.result(timeout=self._max_wait)
         except Exception as exc:
             logger.debug('[GTA6] Server voice failed for %s: %s', hash_hex, exc)
             return False
-        if not clip:
+        if not result or not result[0]:
             return False
+        clip, final = result
         tmp.write_bytes(clip)
-        return True
+        return True if final else TEMPORARY
 
-    def _request(self, hash_hex: str, pcm: bytes | None) -> tuple[int, bytes]:
+    def _request(self, hash_hex: str, pcm: bytes | None) -> tuple[int, bytes, bool]:
         query = '?sansur=1' if self._censor else ''
         request = urllib.request.Request(f'{self._base}/ses/{hash_hex}{query}', data=pcm,
                                          method='GET' if pcm is None else 'POST')
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                return response.status, response.read()
+                return response.status, response.read(), response.headers.get('X-Ses') == 'xtts'
         except urllib.error.HTTPError as exc:
-            return exc.code, b''
+            return exc.code, b'', False
 
-    def _work(self, hash_hex: str, heard_at: float) -> bytes | None:
-        status, body = self._request(hash_hex, None)
+    def _work(self, hash_hex: str, heard_at: float) -> tuple[bytes, bool] | None:
+        status, body, final = self._request(hash_hex, None)
         if status == 404:  # the server has not heard this line yet
             wait = heard_at + self._capture_sec - self._clock()
             if wait > 0:
@@ -131,5 +136,5 @@ class ServerLineSource:
                 return None
             audio = self._capture.recent(age)[: int(self._capture_sec * SAMPLE_RATE)]
             pcm = (np.clip(audio, -1.0, 32767 / 32768) * 32768).astype(np.int16).tobytes()
-            status, body = self._request(hash_hex, pcm)
-        return body if status == 200 else None
+            status, body, final = self._request(hash_hex, pcm)
+        return (body, final) if status == 200 else None

@@ -410,3 +410,18 @@ def test_mode_datagram_off_and_censored(tmp_path):
     svc.ingest_hash(b'mod:1\n')
     path, _ = cache.fetch('0000aaaa')
     assert path.read_bytes() == b'ID3-plain'
+
+
+def test_temporary_clip_is_played_but_not_kept(tmp_path):
+    answers = iter(['temporary', True])
+
+    def fetcher(hash_hex, tmp):
+        tmp.write_bytes(b'ID3-clip')
+        return next(answers)
+
+    cache = AudioClipCache(cache_dir=tmp_path, fetcher=fetcher)
+    path, source = cache.fetch('0000aaaa')
+    assert source == 'remote' and path.read_bytes() == b'ID3-clip'
+    assert cache.get_local('0000aaaa') is None  # old voice: asked again next time
+    path, _ = cache.fetch('0000aaaa')
+    assert cache.get_local('0000aaaa') == path  # XTTS voice: kept

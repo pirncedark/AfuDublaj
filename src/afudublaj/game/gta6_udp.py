@@ -320,7 +320,11 @@ class AudioClipCache:
 
         try:
             if self._fetcher is not None:
-                ok = bool(self._fetcher(norm, tmp))
+                result = self._fetcher(norm, tmp)
+                ok = bool(result)
+                if result == 'temporary':
+                    # Not the final voice: played from a scratch name, never found as cached.
+                    dest = self.cache_dir / f'.gecici-{norm}.mp3'
             elif self.http_base_url:
                 ok, transport_error = self._fetch_http(norm, tmp)
             elif self.ssh_host and self.remote_ses_dir:

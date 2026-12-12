@@ -373,14 +373,18 @@ class VoiceStore:
                 os.replace(tmp, dest)
         return dest.read_bytes()
 
+    def xtts_path(self, hash_hex, voice, text, censor):
+        gender = next((g for g, v in self.profile['voices'].items() if v == voice), None)
+        if not gender:
+            return None
+        swear = censor and SWEAR_SPAN.search(text)
+        path = self.root / ('ses-xtts-sansur' if swear else 'ses-xtts') / f'{hash_hex}_{gender}.mp3'
+        return path if path.is_file() and path.stat().st_size > 0 else None
     def out(self, hash_hex, voice, text, censor):
         # XTTS (erkek Damien, kadın Claribel): üretildiyse sabit, doğal Türkçe ses.
-        gender = next((g for g, v in self.profile['voices'].items() if v == voice), None)
-        if gender:
-            swear = censor and SWEAR_SPAN.search(text)
-            xtts = self.root / ('ses-xtts-sansur' if swear else 'ses-xtts') / f'{hash_hex}_{gender}.mp3'
-            if xtts.is_file() and xtts.stat().st_size > 0:
-                return xtts.read_bytes()
+        xtts = self.xtts_path(hash_hex, voice, text, censor)
+        if xtts is not None:
+            return xtts.read_bytes()
         body = self.clip(hash_hex, voice, text)
         if not censor or not SWEAR_SPAN.search(text):
             return body
@@ -484,7 +488,10 @@ class VoiceStore:
             self.remember(hash_hex, gender, confidence, group)
         voice = (self.speakers.voice(group, gender) if self.speakers is not None and group
                  else self.profile['voices'][gender])
-        return 200, self.out(hash_hex, voice, text, censor), {'X-Cinsiyet': gender, 'Content-Type': 'audio/mpeg'}
+        headers = {'X-Cinsiyet': gender, 'Content-Type': 'audio/mpeg'}
+        if self.xtts_path(hash_hex, voice, text, censor) is not None:
+            headers['X-Ses'] = 'xtts'
+        return 200, self.out(hash_hex, voice, text, censor), headers
 
 
 def make_handler(store, allowed):
