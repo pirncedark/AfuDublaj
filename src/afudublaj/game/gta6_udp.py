@@ -72,6 +72,16 @@ def parse_mode_datagram(payload: bytes | str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def parse_side_datagram(payload: bytes | str) -> int | None:
+    """b'side:0\n' from the game: side-character volume 0..100 (0 = main lines only)."""
+    if isinstance(payload, (bytes, bytearray)):
+        payload = payload.decode('ascii', errors='replace')
+    if not isinstance(payload, str):
+        return None
+    match = re.match(r'^side:(\d{1,3})$', payload.strip())
+    return min(100, int(match.group(1))) if match else None
+
+
 def parse_hash_datagram(payload: bytes | str) -> str | None:
     """Parse a UDP payload like b'00001234\\n' into an 8-char lowercase hex string."""
     if isinstance(payload, (bytes, bytearray)):
@@ -268,12 +278,24 @@ class AudioClipCache:
         self._transport_failures = 0
         self._circuit_open_until = 0.0
         self._plain_dir = self.cache_dir
+        self._censor = False
+        self._ana_only = False
+
+    def _refresh_dir(self) -> None:
+        name = self._plain_dir.name + ('-sansur' if self._censor else '') + ('-ana' if self._ana_only else '')
+        self.cache_dir = self._plain_dir.parent / name
+        with self._lock:
+            self._missing_until.clear()
 
     def set_censor(self, on: bool) -> None:
         """Censored clips live in a sibling folder, so the two never mix."""
-        self.cache_dir = self._plain_dir.parent / f'{self._plain_dir.name}-sansur' if on else self._plain_dir
-        with self._lock:
-            self._missing_until.clear()
+        self._censor = bool(on)
+        self._refresh_dir()
+
+    def set_ana_only(self, on: bool) -> None:
+        """Main-story lines only: clips live in their own folder, so side lines cached earlier never play."""
+        self._ana_only = bool(on)
+        self._refresh_dir()
 
     def local_path(self, hash_hex: str) -> Path:
         return self.cache_dir / f'{hash_hex}.mp3'
@@ -852,10 +874,24 @@ class Gta6VoiceService:
         self._recent_seen: dict[str, float] = {}
         self._status = Gta6Status()
         self._mode = MODE_ON
+        self._ana_only = False
+        self._side_volume = 1.0
 
     @property
     def mode(self) -> int:
         return self._mode
+
+    def set_side_volume(self, volume: int) -> None:
+        """0: only the main story lines are dubbed; above 0 the side lines play at that percentage."""
+        self._side_volume = max(0, min(100, volume)) / 100.0
+        ana_only = volume <= 0
+        if ana_only == self._ana_only:
+            return
+        self._ana_only = ana_only
+        logger.info('[GTA6] Main lines only: %s', ana_only)
+        self._cache.set_ana_only(ana_only)
+        if self._line_source is not None and hasattr(self._line_source, 'set_ana_only'):
+            self._line_source.set_ana_only(ana_only)
 
     def set_mode(self, mode: int) -> None:
         """MODE_OFF: stay silent; MODE_ON: dub; MODE_CENSORED: dub with swears as 'Lanet olsun'."""
@@ -983,6 +1019,10 @@ class Gta6VoiceService:
         if mode is not None:
             self.set_mode(mode)
             return False
+        side = parse_side_datagram(raw_payload)
+        if side is not None:
+            self.set_side_volume(side)
+            return False
         if self._mode == MODE_OFF:
             return False
         hash_hex = parse_hash_datagram(raw_payload)
@@ -1057,8 +1097,13 @@ class Gta6VoiceService:
                 with self._lock:
                     self._emit_status_locked(skipped_missing_count=self._status.skipped_missing_count + 1)
                 continue
-            logger.info('[GTA6] Play %s %s after %.0f ms', hash_hex, source,
-                        (time.monotonic() - enqueued_at) * 1000)
+            side = self._line_source is not None and getattr(self._line_source, 'is_side', lambda _h: False)(hash_hex)
+            if side:
+                volume *= self._side_volume
+            # A quiet side line does not turn the game down: its original voice stays audible.
+            duck = self._duck_enabled and not (side and self._side_volume < 0.5)
+            logger.info('[GTA6] Play %s %s after %.0f ms (%s, volume %.0f%%)', hash_hex, source,
+                        (time.monotonic() - enqueued_at) * 1000, 'side' if side else 'main', volume * 100)
 
             with self._lock:
                 self._emit_status_locked(
@@ -1068,10 +1113,12 @@ class Gta6VoiceService:
                     remote_hits=self._status.remote_hits + (1 if source == 'remote' else 0),
                 )
 
-            if self._duck_enabled and self._ducker is not None:
+            if duck and self._ducker is not None:
                 self._ducker.request_duck()
                 if self._pre_duck_sec > 0 and self._stop.wait(self._pre_duck_sec):
                     break
+            elif self._ducker is not None:
+                self._ducker.request_release()  # still down from the main line before
 
             played = False
             try:

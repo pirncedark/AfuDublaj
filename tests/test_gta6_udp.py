@@ -425,3 +425,17 @@ def test_temporary_clip_is_played_but_not_kept(tmp_path):
     assert cache.get_local('0000aaaa') is None  # old voice: asked again next time
     path, _ = cache.fetch('0000aaaa')
     assert cache.get_local('0000aaaa') == path  # XTTS voice: kept
+
+
+def test_side_datagram_and_main_lines_only(tmp_path):
+    from afudublaj.game.gta6_udp import parse_side_datagram
+    assert parse_side_datagram(b'side:0\n') == 0
+    assert parse_side_datagram('side:250') == 100
+    assert parse_side_datagram(b'mod:1\n') is None
+    cache = AudioClipCache(cache_dir=tmp_path / 'ses')
+    cache.set_ana_only(True)
+    assert cache.cache_dir.name == 'ses-ana'
+    cache.set_censor(True)
+    assert cache.cache_dir.name == 'ses-sansur-ana'
+    cache.set_ana_only(False)
+    assert cache.cache_dir.name == 'ses-sansur'

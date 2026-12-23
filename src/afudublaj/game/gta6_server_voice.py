@@ -58,15 +58,40 @@ class ServerLineSource:
         self._pool: ThreadPoolExecutor | None = None
         self._plain_dir = self._local_dir
         self._censor = False
+        self._ana_only = False
+        self._side: set[str] = set()
         self.error = ''
+
+    def _refresh_dir(self) -> None:
+        if self._plain_dir is not None:
+            name = self._plain_dir.name + ('-sansur' if self._censor else '') + ('-ana' if self._ana_only else '')
+            self._local_dir = self._plain_dir.parent / name
+        with self._lock:
+            self._pending.clear()
 
     def set_censor(self, on: bool) -> None:
         """Ask the server for clips with swears read as 'Lanet olsun'; kept in their own folder."""
         self._censor = bool(on)
+        self._refresh_dir()
+
+    def set_ana_only(self, on: bool) -> None:
+        """Skip the server's side ('cevre') lines; main lines keep a folder of their own."""
+        self._ana_only = bool(on)
+        self._refresh_dir()
+
+    def is_side(self, hash_hex: str) -> bool:
+        """True for a side character's line; known once it was fetched, kept in a marker file."""
+        return hash_hex in self._side or (
+            self._plain_dir is not None and (self._plain_dir / f'{hash_hex}.cevre').is_file())
+
+    def _note_side(self, hash_hex: str) -> None:
+        self._side.add(hash_hex)
         if self._plain_dir is not None:
-            self._local_dir = self._plain_dir.parent / f'{self._plain_dir.name}-sansur' if on else self._plain_dir
-        with self._lock:
-            self._pending.clear()
+            try:
+                self._plain_dir.mkdir(parents=True, exist_ok=True)
+                (self._plain_dir / f'{hash_hex}.cevre').touch()
+            except OSError as exc:
+                logger.debug('[GTA6] Side marker failed for %s: %s', hash_hex, exc)
 
     def start(self) -> bool:
         if not self._capture.start():
@@ -115,18 +140,20 @@ class ServerLineSource:
         tmp.write_bytes(clip)
         return True if final else TEMPORARY
 
-    def _request(self, hash_hex: str, pcm: bytes | None) -> tuple[int, bytes, bool]:
+    def _request(self, hash_hex: str, pcm: bytes | None) -> tuple[int, bytes, bool, bool]:
+        """(status, body, final XTTS voice, side line)."""
         query = '?sansur=1' if self._censor else ''
         request = urllib.request.Request(f'{self._base}/ses/{hash_hex}{query}', data=pcm,
                                          method='GET' if pcm is None else 'POST')
         try:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                return response.status, response.read(), response.headers.get('X-Ses') == 'xtts'
+                return (response.status, response.read(), response.headers.get('X-Ses') == 'xtts',
+                        response.headers.get('X-Tur') == 'cevre')
         except urllib.error.HTTPError as exc:
-            return exc.code, b'', False
+            return exc.code, b'', False, False
 
     def _work(self, hash_hex: str, heard_at: float) -> tuple[bytes, bool] | None:
-        status, body, final = self._request(hash_hex, None)
+        status, body, final, side = self._request(hash_hex, None)
         if status == 404:  # the server has not heard this line yet
             wait = heard_at + self._capture_sec - self._clock()
             if wait > 0:
@@ -136,5 +163,9 @@ class ServerLineSource:
                 return None
             audio = self._capture.recent(age)[: int(self._capture_sec * SAMPLE_RATE)]
             pcm = (np.clip(audio, -1.0, 32767 / 32768) * 32768).astype(np.int16).tobytes()
-            status, body, final = self._request(hash_hex, pcm)
+            status, body, final, side = self._request(hash_hex, pcm)
+        if side:
+            self._note_side(hash_hex)
+        if side and self._ana_only:  # a side line: stays silent while only the main lines are on
+            return None
         return (body, final) if status == 200 else None

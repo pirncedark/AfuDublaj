@@ -30,6 +30,9 @@ from afudublaj.game.gta6_udp import (  # noqa: E402
 )
 from gta6_f8 import F8Toggle  # noqa: E402
 
+# Side characters' lines: percent of the dub volume (0 = side lines are not dubbed at all).
+SIDE_VOLUME = 8
+
 
 def main() -> int:
     log_dir = resolve_default_cache_dir().parent
@@ -55,6 +58,7 @@ def main() -> int:
     )
     f8 = F8Toggle(service, log_dir / 'dublaj-mod.txt')
     f8.load()
+    service.set_side_volume(SIDE_VOLUME)
     ingest = service.ingest_hash
 
     def ingest_and_note(payload):
