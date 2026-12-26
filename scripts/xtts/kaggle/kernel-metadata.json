@@ -1,0 +1,14 @@
+{
+  "id": "afuu22/gta6-tr-xtts",
+  "title": "gta6-tr-xtts",
+  "code_file": "xtts_kaggle.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": ["afuu22/gta6-tr-xtts-isler"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
