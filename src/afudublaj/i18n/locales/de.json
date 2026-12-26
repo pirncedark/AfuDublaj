@@ -294,5 +294,18 @@
   "Lingolay — overlay preview": "Afu Dublaj — Overlay-Vorschau",
   "Want Lingolay in your language? Translating the interface is a single JSON file — see CONTRIBUTING.md on GitHub.": "Afu Dublaj in Ihrer Sprache? Die Oberfläche zu übersetzen ist eine einzelne JSON-Datei — siehe CONTRIBUTING.md auf GitHub.",
   "Natural voice (internet required)": "Natürliche Stimme (Internet erforderlich)",
-  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Der vorzulesende Text wird an den Microsoft-Sprachdienst gesendet. Ohne Internet wird die Offline-Stimme verwendet."
+  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Der vorzulesende Text wird an den Microsoft-Sprachdienst gesendet. Ohne Internet wird die Offline-Stimme verwendet.",
+  "Could not listen to the game sound. Restart Windows audio and try again.": "Der Spielton konnte nicht abgehört werden. Starte Windows-Audio neu und versuche es erneut.",
+  "Could not read the speech class file. Check file permissions.": "Die Sprachklassendatei konnte nicht gelesen werden. Prüfe die Dateiberechtigungen.",
+  "GTA6 Turkish Voice": "GTA6 Türkische Stimme",
+  "GTA6 Turkish Voice off.": "GTA6 Türkische Stimme aus.",
+  "GTA6 Turkish Voice on.": "GTA6 Türkische Stimme an.",
+  "GTA6 voice volume": "GTA6-Sprachlautstärke",
+  "Problem": "Problem",
+  "Speaking": "Spricht",
+  "Speaks in-game character dialogue aloud in Turkish.": "Spricht die Dialoge der Spielfiguren auf Türkisch.",
+  "Speech class file format is not recognized. Rebuild the class list.": "Das Format der Sprachklassendatei wird nicht erkannt. Erstelle die Klassenliste neu.",
+  "Speech class list not found. Prepare the class file first.": "Sprachklassenliste nicht gefunden. Bereite zuerst die Klassendatei vor.",
+  "Turn GTA6 Turkish dialogue voice on or off.": "Türkische GTA6-Dialogstimme ein- oder ausschalten.",
+  "Voice listener could not start. Close any other listener and try again.": "Der Sprach-Listener konnte nicht gestartet werden. Schließe andere Listener und versuche es erneut."
 }

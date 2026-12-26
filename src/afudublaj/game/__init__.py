@@ -1,0 +1,41 @@
+"""Game-specific integrations that bypass screen OCR when native hooks are available."""
+
+from .gta6_udp import (
+    DEFAULT_REMOTE_SES_DIR,
+    DEFAULT_REMOTE_SSH_HOST,
+    DEFAULT_UDP_HOST,
+    DEFAULT_UDP_PORT,
+    DUCK_ATTACK_MS,
+    DUCK_HOLD_MS,
+    DUCK_LEVEL,
+    DUCK_PRE_MS,
+    DUCK_RELEASE_MS,
+    DUCK_TICK_MS,
+    AudioClipCache,
+    Gta6Status,
+    Gta6VoiceService,
+    PygameMp3Player,
+    SmoothAudioDucker,
+    SpeechClassFilter,
+    parse_hash_datagram,
+)
+
+__all__ = [
+    'AudioClipCache',
+    'DEFAULT_REMOTE_SES_DIR',
+    'DEFAULT_REMOTE_SSH_HOST',
+    'DEFAULT_UDP_HOST',
+    'DEFAULT_UDP_PORT',
+    'DUCK_ATTACK_MS',
+    'DUCK_HOLD_MS',
+    'DUCK_LEVEL',
+    'DUCK_PRE_MS',
+    'DUCK_RELEASE_MS',
+    'DUCK_TICK_MS',
+    'Gta6Status',
+    'Gta6VoiceService',
+    'PygameMp3Player',
+    'SmoothAudioDucker',
+    'SpeechClassFilter',
+    'parse_hash_datagram',
+]

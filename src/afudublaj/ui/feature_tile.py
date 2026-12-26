@@ -1,7 +1,7 @@
 """Home-page tile for "match the speaker's voice": a toggle switch, a NEW badge and a live status chip."""
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout
 
 from afudublaj.i18n import t
 
@@ -23,6 +23,7 @@ class ToggleSwitch(QAbstractButton):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._offset = 0.0
         self._anim = QPropertyAnimation(self, b'offset', self)
@@ -58,7 +59,8 @@ class ToggleSwitch(QAbstractButton):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(1, 1, self.width() - 2, self.height() - 2)
+        w, h = min(46.0, self.width() - 2), min(26.0, self.height() - 2)
+        r = QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
         on, off = QColor(ACCENT), QColor(TRACK_OFF)
         track = QColor(
             int(off.red() + (on.red() - off.red()) * self._offset),
@@ -74,6 +76,10 @@ class ToggleSwitch(QAbstractButton):
         x = r.left() + 3 + (r.width() - d - 6) * self._offset
         p.setBrush(QColor('#ffffff' if self.isEnabled() else '#6B7280'))
         p.drawEllipse(QRectF(x, r.top() + 3, d, d))
+        if self.hasFocus():
+            p.setPen(QPen(QColor('#E2E8F0'), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), r.height() / 2, r.height() / 2)
 
 
 class Pill(QLabel):
@@ -192,3 +198,134 @@ class SpeakerVoiceTile(QFrame):
         self._chip.setText(text)
         self._chip.set_colors(color, FILL[color], color)
         self._chip.setVisible(True)
+
+
+_GTA6_SURFACE = '#161B27'
+_GTA6_BORDER = '#2A344A'
+_GTA6_GREEN = '#10B981'
+_GTA6_RED = '#EF4444'
+_GTA6_STATUS_FILL = {
+    TEXT2: (156, 163, 175, 30),
+    _GTA6_GREEN: (16, 185, 129, 36),
+    _GTA6_RED: (239, 68, 68, 36),
+}
+
+
+class Gta6VoiceTile(QFrame):
+    """Home-page card for GTA6 Turkish voice playback: one switch + volume slider."""
+
+    toggled = Signal(bool)
+    volume_changed = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('gta6_tile')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(
+            f'QFrame#gta6_tile {{ background: {_GTA6_SURFACE}; border: 1px solid {_GTA6_BORDER}; border-radius: 12px; }}'
+            'QLabel#tile_text { background: transparent; border: none; }'
+        )
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+
+        icon = QLabel('🎙')
+        icon.setFixedSize(40, 40)
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setStyleSheet(f'QLabel {{ background: {TRACK_OFF}; border: 1px solid {_GTA6_BORDER}; border-radius: 10px; font-size: 19px; }}')
+        top.addWidget(icon, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(3)
+        self._title = QLabel(t('GTA6 Turkish Voice'))
+        self._title.setObjectName('tile_text')
+        self._title.setStyleSheet(f'color: {TEXT}; font-size: 14px; font-weight: 700;')
+        text_col.addWidget(self._title)
+        self._subtitle = QLabel(t('Speaks in-game character dialogue aloud in Turkish.'))
+        self._subtitle.setWordWrap(True)
+        self._subtitle.setObjectName('tile_text')
+        self._subtitle.setStyleSheet(f'color: {TEXT2}; font-size: 12px;')
+        text_col.addWidget(self._subtitle)
+        top.addLayout(text_col, 1)
+
+        self._chip = Pill()
+        chip_font = self._chip.font()
+        chip_font.setPixelSize(11)
+        chip_font.setWeight(chip_font.Weight.DemiBold)
+        self._chip.setFont(chip_font)
+        self._chip.setContentsMargins(10, 3, 10, 3)
+        self._chip.setVisible(False)
+        top.addWidget(self._chip, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        self.switch = ToggleSwitch()
+        self.switch.setMinimumSize(48, 48)
+        self.switch.setAccessibleName(t('GTA6 Turkish Voice'))
+        self.switch.setToolTip(t('Turn GTA6 Turkish dialogue voice on or off.'))
+        self.switch.toggled.connect(self.toggled)
+        top.addWidget(self.switch, alignment=Qt.AlignmentFlag.AlignVCenter)
+        root.addLayout(top)
+
+        vol_row = QHBoxLayout()
+        vol_row.setSpacing(8)
+        vol_lbl = QLabel(t('Volume:'))
+        vol_lbl.setObjectName('tile_text')
+        vol_lbl.setStyleSheet(f'color: {TEXT2}; font-size: 12px;')
+        self._slider = QSlider(Qt.Orientation.Horizontal)
+        self._slider.setRange(0, 100)
+        self._slider.setValue(100)
+        self._slider.setMinimumHeight(24)
+        self._slider.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._slider.setAccessibleName(t('GTA6 voice volume'))
+        self._vol_val = QLabel('%100')
+        self._vol_val.setObjectName('tile_text')
+        self._vol_val.setStyleSheet(f'color: {TEXT2}; font-size: 12px; min-width: 38px;')
+        self._vol_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._slider.valueChanged.connect(self._on_slider_changed)
+        vol_row.addWidget(vol_lbl)
+        vol_row.addWidget(self._slider, 1)
+        vol_row.addWidget(self._vol_val)
+        root.addLayout(vol_row)
+
+        self._error_lbl = QLabel()
+        self._error_lbl.setWordWrap(True)
+        self._error_lbl.setObjectName('tile_text')
+        self._error_lbl.setStyleSheet(f'color: {_GTA6_RED}; font-size: 12px;')
+        self._error_lbl.setVisible(False)
+        root.addWidget(self._error_lbl)
+
+    def _on_slider_changed(self, value: int) -> None:
+        self._vol_val.setText(f'%{value}')
+        self.volume_changed.emit(value)
+
+    def set_checked(self, checked: bool) -> None:
+        self.switch.set_checked_silently(checked)
+
+    def set_volume(self, volume: int) -> None:
+        clamped = max(0, min(100, int(volume)))
+        self._slider.blockSignals(True)
+        self._slider.setValue(clamped)
+        self._slider.blockSignals(False)
+        self._vol_val.setText(f'%{clamped}')
+
+    def set_status(self, state: str, error: str = '') -> None:
+        """state: 'off' | 'listening' | 'playing' | 'error'."""
+        if state == 'off':
+            self._chip.setVisible(False)
+            self._error_lbl.setVisible(False)
+            return
+        label, color = {
+            'listening': (t('Listening…'), TEXT2),
+            'playing': (t('Speaking'), _GTA6_GREEN),
+            'error': (t('Problem'), _GTA6_RED),
+        }.get(state, (t('Listening…'), TEXT2))
+        self._chip.setText(label)
+        self._chip.set_colors(color, _GTA6_STATUS_FILL[color], color)
+        self._chip.setVisible(True)
+        if state == 'error' and error:
+            self._error_lbl.setText(error)
+            self._error_lbl.setVisible(True)
+        else:
+            self._error_lbl.setVisible(False)

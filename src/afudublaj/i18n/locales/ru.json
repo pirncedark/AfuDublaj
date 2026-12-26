@@ -294,5 +294,18 @@
   "Lingolay — overlay preview": "Afu Dublaj — предпросмотр оверлея",
   "Want Lingolay in your language? Translating the interface is a single JSON file — see CONTRIBUTING.md on GitHub.": "Хотите Afu Dublaj на своём языке? Перевод интерфейса — это один JSON-файл, подробности в CONTRIBUTING.md на GitHub.",
   "Natural voice (internet required)": "Естественный голос (нужен интернет)",
-  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Озвучиваемый текст отправляется в речевой сервис Microsoft. Без интернета используется офлайн-голос."
+  "The text to be read aloud is sent to the Microsoft speech service. Without internet the offline voice is used.": "Озвучиваемый текст отправляется в речевой сервис Microsoft. Без интернета используется офлайн-голос.",
+  "Could not listen to the game sound. Restart Windows audio and try again.": "Не удалось прослушать звук игры. Перезапустите службу звука Windows и повторите попытку.",
+  "Could not read the speech class file. Check file permissions.": "Не удалось прочитать файл классов речи. Проверьте права доступа к файлу.",
+  "GTA6 Turkish Voice": "Турецкая озвучка GTA6",
+  "GTA6 Turkish Voice off.": "Турецкая озвучка GTA6 выключена.",
+  "GTA6 Turkish Voice on.": "Турецкая озвучка GTA6 включена.",
+  "GTA6 voice volume": "Громкость озвучки GTA6",
+  "Problem": "Проблема",
+  "Speaking": "Говорит",
+  "Speaks in-game character dialogue aloud in Turkish.": "Озвучивает диалоги персонажей игры на турецком языке.",
+  "Speech class file format is not recognized. Rebuild the class list.": "Формат файла классов речи не распознан. Создайте список классов заново.",
+  "Speech class list not found. Prepare the class file first.": "Список классов речи не найден. Сначала подготовьте файл классов.",
+  "Turn GTA6 Turkish dialogue voice on or off.": "Включить или выключить турецкую озвучку диалогов GTA6.",
+  "Voice listener could not start. Close any other listener and try again.": "Не удалось запустить прослушиватель голоса. Закройте другие прослушиватели и повторите попытку."
 }
